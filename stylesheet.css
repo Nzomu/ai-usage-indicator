@@ -1,0 +1,183 @@
+.ai-usage-panel-box {
+    spacing: 5px;
+    padding: 0 4px;
+}
+
+.ai-usage-panel-pill {
+    spacing: 4px;
+}
+
+.ai-usage-dot {
+    font-size: 9px;
+    margin-right: 1px;
+}
+
+.ai-usage-panel-label {
+    font-size: 12px;
+    font-weight: 600;
+    font-feature-settings: "tnum";
+}
+
+.ai-usage-panel-divider {
+    color: rgba(255, 255, 255, 0.35);
+    padding: 0 2px;
+    font-size: 11px;
+}
+
+.ai-usage-status-green {
+    color: #57e389;
+}
+
+.ai-usage-status-amber {
+    color: #f8e45c;
+}
+
+.ai-usage-status-red {
+    color: #ff7b63;
+}
+
+.ai-usage-status-muted {
+    color: rgba(255, 255, 255, 0.45);
+}
+
+.ai-usage-switcher-item {
+    padding-top: 6px;
+    padding-bottom: 6px;
+}
+
+.ai-usage-switcher-col {
+    spacing: 4px;
+}
+
+.ai-usage-switcher-row {
+    spacing: 6px;
+}
+
+.ai-usage-switcher-title {
+    font-size: 12px;
+    font-weight: 600;
+    margin-right: 4px;
+}
+
+.ai-usage-pill-btn {
+    padding: 3px 10px;
+    border-radius: 99px;
+    font-size: 11px;
+    font-weight: 600;
+    background-color: rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.ai-usage-pill-btn:hover {
+    background-color: rgba(255, 255, 255, 0.16);
+}
+
+.ai-usage-pill-active {
+    background-color: #3584e4;
+    color: #ffffff;
+}
+
+.ai-usage-pill-active:hover {
+    background-color: #4b94eb;
+}
+
+.ai-usage-muted-text {
+    font-size: 10.5px;
+    color: rgba(255, 255, 255, 0.55);
+}
+
+.ai-usage-card-item {
+    padding-top: 6px;
+    padding-bottom: 6px;
+}
+
+.ai-usage-card {
+    spacing: 5px;
+    min-width: 276px;
+}
+
+.ai-usage-card-header {
+    spacing: 8px;
+}
+
+.ai-usage-card-title-box {
+    spacing: 6px;
+}
+
+.ai-usage-card-title {
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.ai-usage-badge {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+}
+
+.ai-usage-badge-official {
+    background-color: rgba(87, 227, 137, 0.18);
+    color: #57e389;
+}
+
+.ai-usage-badge-est {
+    background-color: rgba(255, 255, 255, 0.1);
+    color: rgba(255, 255, 255, 0.65);
+}
+
+.ai-usage-card-summary {
+    font-size: 12px;
+    font-weight: 700;
+    font-feature-settings: "tnum";
+}
+
+.ai-usage-gauge-track {
+    height: 7px;
+    border-radius: 4px;
+    background-color: rgba(255, 255, 255, 0.12);
+    margin: 2px 0 3px 0;
+}
+
+.ai-usage-gauge-fill {
+    height: 7px;
+    border-radius: 4px;
+    background-color: #57e389;
+}
+
+.ai-usage-gauge-fill.ai-usage-status-green {
+    background-color: #57e389;
+}
+
+.ai-usage-gauge-fill.ai-usage-status-amber {
+    background-color: #f8e45c;
+}
+
+.ai-usage-gauge-fill.ai-usage-status-red {
+    background-color: #ff7b63;
+}
+
+.ai-usage-window-line {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.72);
+    font-feature-settings: "tnum";
+}
+
+.ai-usage-window-active {
+    color: #ffffff;
+    font-weight: 600;
+}
+
+.ai-usage-other-pool {
+    font-size: 10.5px;
+    color: rgba(255, 255, 255, 0.62);
+    margin-top: 1px;
+    font-feature-settings: "tnum";
+}
+
+.ai-usage-breakdown {
+    font-size: 10.5px;
+    color: rgba(255, 255, 255, 0.50);
+    margin-top: 1px;
+    font-feature-settings: "tnum";
+}

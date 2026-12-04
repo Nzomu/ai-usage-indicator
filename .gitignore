@@ -1,0 +1,8 @@
+tmp/
+schemas/gschemas.compiled
+*.shell-extension.zip
+__pycache__/
+*.pyc
+*.log
+.DS_Store
+.env*

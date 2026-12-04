@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.ai-usage-indicator" path="/org/gnome/shell/extensions/ai-usage-indicator/">
+    <key name="show-claude" type="b">
+      <default>true</default>
+      <summary>Show Claude in panel and menu</summary>
+    </key>
+
+    <key name="show-antigravity" type="b">
+      <default>true</default>
+      <summary>Show Antigravity in panel and menu</summary>
+    </key>
+
+    <key name="show-codex" type="b">
+      <default>false</default>
+      <summary>Show Codex in panel and menu</summary>
+    </key>
+
+    <key name="primary-window" type="s">
+      <choices>
+        <choice value="5h"/>
+        <choice value="today"/>
+        <choice value="7d"/>
+      </choices>
+      <default>'5h'</default>
+      <summary>Primary display window</summary>
+    </key>
+
+    <key name="token-metric" type="s">
+      <choices>
+        <choice value="active"/>
+        <choice value="weighted"/>
+        <choice value="total"/>
+      </choices>
+      <default>'active'</default>
+      <summary>Token counting metric (legacy)</summary>
+    </key>
+
+    <key name="panel-display" type="s">
+      <choices>
+        <choice value="both"/>
+        <choice value="tokens"/>
+        <choice value="percent"/>
+      </choices>
+      <default>'both'</default>
+      <summary>Top bar display style (legacy)</summary>
+    </key>
+
+    <key name="panel-format" type="s">
+      <choices>
+        <choice value="cost_pct"/>
+        <choice value="cost"/>
+        <choice value="tokens"/>
+        <choice value="percent"/>
+      </choices>
+      <default>'percent'</default>
+      <summary>Top bar display format</summary>
+    </key>
+
+    <key name="percent-mode" type="s">
+      <choices>
+        <choice value="native"/>
+        <choice value="used"/>
+        <choice value="left"/>
+      </choices>
+      <default>'native'</default>
+      <summary>Percentage display convention</summary>
+      <description>native: Claude/Codex as used%, Antigravity as left%; used: all used%; left: all left%.</description>
+    </key>
+
+    <key name="refresh-interval" type="i">
+      <range min="15" max="600"/>
+      <default>60</default>
+      <summary>Refresh interval in seconds</summary>
+    </key>
+
+    <key name="claude-cap-5h-k" type="i">
+      <range min="10" max="1000000"/>
+      <default>2000</default>
+      <summary>Claude 5-hour cap (legacy)</summary>
+    </key>
+
+    <key name="claude-cap-today-k" type="i">
+      <range min="10" max="1000000"/>
+      <default>5000</default>
+      <summary>Claude today cap (legacy)</summary>
+    </key>
+
+    <key name="claude-cap-7d-k" type="i">
+      <range min="10" max="1000000"/>
+      <default>25000</default>
+      <summary>Claude 7-day cap (legacy)</summary>
+    </key>
+
+    <key name="agy-cap-5h-k" type="i">
+      <range min="10" max="1000000"/>
+      <default>2000</default>
+      <summary>Antigravity 5-hour cap (legacy)</summary>
+    </key>
+
+    <key name="agy-cap-today-k" type="i">
+      <range min="10" max="1000000"/>
+      <default>5000</default>
+      <summary>Antigravity today cap (legacy)</summary>
+    </key>
+
+    <key name="agy-cap-7d-k" type="i">
+      <range min="10" max="1000000"/>
+      <default>25000</default>
+      <summary>Antigravity 7-day cap (legacy)</summary>
+    </key>
+
+    <key name="claude-cap-5h-usd" type="d">
+      <range min="1.0" max="10000.0"/>
+      <default>175.0</default>
+      <summary>Claude 5-hour cap (USD equivalent)</summary>
+    </key>
+
+    <key name="claude-cap-today-usd" type="d">
+      <range min="1.0" max="20000.0"/>
+      <default>500.0</default>
+      <summary>Claude today cap (USD equivalent)</summary>
+    </key>
+
+    <key name="claude-cap-7d-usd" type="d">
+      <range min="1.0" max="50000.0"/>
+      <default>3500.0</default>
+      <summary>Claude 7-day cap (USD equivalent)</summary>
+    </key>
+
+    <key name="agy-cap-5h-usd" type="d">
+      <range min="0.5" max="5000.0"/>
+      <default>20.0</default>
+      <summary>Antigravity Gemini 5-hour cap (USD equivalent)</summary>
+    </key>
+
+    <key name="agy-cap-today-usd" type="d">
+      <range min="0.5" max="10000.0"/>
+      <default>40.0</default>
+      <summary>Antigravity Gemini today cap (USD equivalent)</summary>
+    </key>
+
+    <key name="agy-cap-7d-usd" type="d">
+      <range min="1.0" max="20000.0"/>
+      <default>85.0</default>
+      <summary>Antigravity Gemini 7-day cap (USD equivalent)</summary>
+    </key>
+
+    <key name="codex-cap-5h-usd" type="d">
+      <range min="0.5" max="5000.0"/>
+      <default>25.0</default>
+      <summary>Codex 5-hour cap (USD equivalent)</summary>
+    </key>
+
+    <key name="codex-cap-today-usd" type="d">
+      <range min="0.5" max="10000.0"/>
+      <default>50.0</default>
+      <summary>Codex today cap (USD equivalent)</summary>
+    </key>
+
+    <key name="codex-cap-7d-usd" type="d">
+      <range min="1.0" max="20000.0"/>
+      <default>150.0</default>
+      <summary>Codex 7-day cap (USD equivalent)</summary>
+    </key>
+
+    <key name="claude-5h-reset-epoch" type="x">
+      <default>0</default>
+      <summary>Claude 5h reset anchor (Unix epoch seconds, 0 = auto)</summary>
+    </key>
+
+    <key name="claude-7d-reset-anchor" type="x">
+      <default>0</default>
+      <summary>Claude weekly reset anchor (Unix epoch seconds, repeats every 7 days)</summary>
+    </key>
+
+    <key name="agy-5h-reset-epoch" type="x">
+      <default>0</default>
+      <summary>Antigravity 5h reset anchor (Unix epoch seconds, 0 = auto)</summary>
+    </key>
+
+    <key name="agy-7d-reset-anchor" type="x">
+      <default>0</default>
+      <summary>Antigravity weekly reset anchor (Unix epoch seconds, repeats every 7 days)</summary>
+    </key>
+
+    <key name="codex-5h-reset-epoch" type="x">
+      <default>0</default>
+      <summary>Codex 5h reset anchor (Unix epoch seconds, 0 = auto)</summary>
+    </key>
+
+    <key name="codex-7d-reset-anchor" type="x">
+      <default>0</default>
+      <summary>Codex weekly reset anchor (Unix epoch seconds, repeats every 7 days)</summary>
+    </key>
+  </schema>
+</schemalist>

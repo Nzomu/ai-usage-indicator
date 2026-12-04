@@ -1,0 +1,12 @@
+{
+  "uuid": "ai-usage-indicator@local",
+  "name": "AI Usage Indicator",
+  "description": "Displays Claude, Antigravity, and Codex usage in the GNOME top bar.",
+  "shell-version": [
+    "45",
+    "46",
+    "47"
+  ],
+  "settings-schema": "org.gnome.shell.extensions.ai-usage-indicator",
+  "version": 5
+}
