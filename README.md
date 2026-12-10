@@ -1,13 +1,13 @@
 # AI Usage Indicator (GNOME Shell Extension)
 
-GNOME Shell（45 / 46 / 47）のトップバー右側に、**Claude**・**Antigravity**・**Codex** の利用状況を常時表示する拡張機能です。外部通信は行わず、ローカルのログと設定ファイルから集計します。
+GNOME Shell（45 / 46 / 47）のトップバー右側に、**Claude**・**Antigravity**・**Codex** の利用状況を常時表示する拡張機能です。ローカルログと公式 CLI（`agy usage --json`）を組み合わせて集計します。
 
 ## 主な機能
 
 - **表示サービスの選択**: 設定画面のスイッチから、Claude（`C`）・Antigravity（`A`）・Codex（`X`）のうち普段使っているツールだけをトップバーとメニューに表示できます。
 - **複数ソースのハイブリッド集計**:
   - **Claude**: Claude Desktop の `~/.config/Claude/plan-usage-history.json`（通常チャット＋Code 合算の公式 %）を監視しつつ、次回更新までの Claude Code 消費分（`~/.claude/projects/`）をリアルタイムで加算します。CLI の `statusLine` 連携にも対応しています。
-  - **Antigravity**: `~/.gemini/antigravity/brain/` のトランスクリプトからモデル単価別に集計し、Gemini 枠と Claude/GPT 枠を分けて表示します。
+  - **Antigravity**: 公式 CLI（`agy usage --json`）が存在する場合は Gemini 枠・Claude/GPT 枠の公式クォータ残量とリセット時刻を自動取得・キャッシュし、次回取得までの消費分を `~/.gemini/antigravity/brain/` のトランスクリプトから補完します（`agy` 未導入時はローカルログ単体で換算）。
   - **Codex**: `~/.codex/sessions/` のセッションログからトークン数と `rate_limits` を読み取ります。
 - **1クリック較正**: 各ツールの画面に表示されているリセット時刻（または残り時間）と現在の `%` を入力するだけで、5時間枠・週間枠の換算上限値を自動逆算します。
 - **表記カスタマイズ**: `%のみ` / `API換算額 + %` / `API換算額のみ` / `合計トークン数` の切り替えと、「使用済み%」「残り%（`% left`）」の表示基準切り替えに対応しています。
@@ -75,7 +75,7 @@ rm -rf ~/.cache/ai-usage-indicator
 
 ## データの扱い・免責事項
 
-- **ローカル完結**: 本拡張機能は外部サーバーへの通信やテレメトリ送信を行いません。ローカルのログ・設定ファイルの読み取りと、`~/.cache/ai-usage-indicator/` への集計キャッシュ保存のみで動作します。
+- **データの扱い**: 独自サーバーへのテレメトリ送信は一切行いません。ローカルのログ・設定ファイルの読み取り、`~/.cache/ai-usage-indicator/` への集計キャッシュ保存、およびインストール済みの公式 `agy usage --json` コマンド呼び出し（Antigravity 表示有効時のみ）で動作します。
 - **非公式ツール**: 本ソフトウェアは個人開発の非公式ツールであり、Anthropic・Google・OpenAI とは提携していません。Claude、Google Antigravity、OpenAI Codex などの名称は各社の商標または登録商標です。
 - **数値の精度**: 表示される換算額や使用率はローカルのログと設定値から算出した目安であり、各サービスの公式な請求額・利用枠残量を保証するものではありません。本ソフトウェアの利用によって生じたいかなる損害についても、作者は責任を負いません。
 

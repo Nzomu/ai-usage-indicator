@@ -6,6 +6,9 @@ import glob
 import json
 import math
 import os
+import shutil
+import subprocess
+import sys
 import tempfile
 import time
 
@@ -20,7 +23,12 @@ WINDOW_LOOKBACK_SEC = 8 * 86400
 BLOCK_DURATION_SEC = 5 * 3600
 WEEK_DURATION_SEC = 7 * 86400
 
+AGY_ACTIVE_REFRESH_SEC = 120
+AGY_IDLE_REFRESH_SEC = 900
+AGY_RETRY_BACKOFF_SEC = 120
+
 DEFAULT_CONFIG = {
+    "show_antigravity": True,
     "claude_5h": 0,
     "claude_7d": 0,
     "agy_5h": 0,
@@ -29,11 +37,13 @@ DEFAULT_CONFIG = {
     "codex_7d": 0,
     "claude_cap_5h_usd": 175.0,
     "claude_cap_7d_usd": 3500.0,
+    "agy_cap_5h_usd": 20.0,
+    "agy_cap_7d_usd": 85.0,
 }
 
 
 def load_extension_config():
-    """Load anchors and caps from GSettings, falling back to generic defaults."""
+    """Load anchors, caps, and visibility from GSettings, falling back to generic defaults."""
     cfg = dict(DEFAULT_CONFIG)
     try:
         from gi.repository import Gio
@@ -56,6 +66,8 @@ def load_extension_config():
                     break
         if schema is not None:
             settings = Gio.Settings.new_full(schema, None, None)
+            if schema.has_key("show-antigravity"):
+                cfg["show_antigravity"] = bool(settings.get_boolean("show-antigravity"))
             int64_keys = [
                 ("claude-5h-reset-epoch", "claude_5h"),
                 ("claude-7d-reset-anchor", "claude_7d"),
@@ -70,6 +82,8 @@ def load_extension_config():
             double_keys = [
                 ("claude-cap-5h-usd", "claude_cap_5h_usd"),
                 ("claude-cap-7d-usd", "claude_cap_7d_usd"),
+                ("agy-cap-5h-usd", "agy_cap_5h_usd"),
+                ("agy-cap-7d-usd", "agy_cap_7d_usd"),
             ]
             for gkey, dkey in double_keys:
                 if schema.has_key(gkey):
@@ -77,6 +91,18 @@ def load_extension_config():
     except Exception:
         pass
     return cfg
+
+
+def find_agy_binary():
+    """Locate the official Antigravity CLI (`agy`) binary if installed."""
+    found = shutil.which("agy")
+    if found:
+        return found
+    for candidate in ("~/.gemini/bin/agy", "~/.local/bin/agy"):
+        expanded = os.path.expanduser(candidate)
+        if os.path.isfile(expanded) and os.access(expanded, os.X_OK):
+            return expanded
+    return None
 
 
 def parse_iso_timestamp(ts_str):
@@ -345,6 +371,7 @@ def collect_records(patterns, parser_fn, prev_cache, next_cache, cutoff_mtime, r
     all_records = []
     dirty = False
     seen_paths = set()
+    max_mtime = 0.0
 
     for pattern in patterns:
         for path in glob.glob(os.path.expanduser(pattern), recursive=recursive):
@@ -355,6 +382,8 @@ def collect_records(patterns, parser_fn, prev_cache, next_cache, cutoff_mtime, r
                 st = os.stat(path)
             except OSError:
                 continue
+            if st.st_mtime > max_mtime:
+                max_mtime = st.st_mtime
             if st.st_mtime < cutoff_mtime:
                 continue
 
@@ -377,7 +406,7 @@ def collect_records(patterns, parser_fn, prev_cache, next_cache, cutoff_mtime, r
             }
             all_records.extend(records)
 
-    return all_records, dirty
+    return all_records, dirty, max_mtime
 
 
 def make_empty_bucket():
@@ -682,33 +711,211 @@ def read_claude_official(now_epoch, claude_records, cfg):
     return merged
 
 
-def read_agy_official(now_epoch):
-    data = load_json_file(AGY_OFFICIAL_PATH)
-    if not isinstance(data, dict):
-        return {}
-    updated_at = data.get("updated_at")
-    if not isinstance(updated_at, (int, float)) or (now_epoch - updated_at) >= 1800:
-        return {}
+def fetch_agy_cli_usage(agy_bin, max_agy_mtime):
+    """Invoke official `agy usage --json` and return normalized quota payload or None."""
+    try:
+        proc = subprocess.run(
+            [agy_bin, "usage", "--json"],
+            capture_output=True,
+            text=True,
+            timeout=12,
+            check=False,
+        )
+        fetched_at = int(time.time())
+        if proc.returncode != 0 or not proc.stdout:
+            return None
+        raw = json.loads(proc.stdout)
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
+        return None
 
-    result = {}
-    for key in ("5h", "7d"):
-        entry = data.get(key)
+    if not isinstance(raw, dict) or raw.get("status") != "SUCCESS":
+        return None
+    groups = ((raw.get("command") or {}).get("data") or {}).get("groups")
+    if not isinstance(groups, list) or not groups:
+        return None
+
+    pools = {"gemini": {}, "other": {}}
+    for grp in groups:
+        if not isinstance(grp, dict):
+            continue
+        gname = (grp.get("name") or "").lower()
+        pool = "other" if ("claude" in gname or "gpt" in gname) else "gemini"
+        buckets = grp.get("buckets")
+        if not isinstance(buckets, list):
+            continue
+        for b in buckets:
+            if not isinstance(b, dict) or b.get("disabled"):
+                continue
+            rf = b.get("remaining_fraction")
+            if not isinstance(rf, (int, float)):
+                continue
+            rf_clamped = max(0.0, min(1.0, float(rf)))
+            rem_pct = round(rf_clamped * 100.0, 2)
+            used_pct = round((1.0 - rf_clamped) * 100.0, 2)
+            win_tag = (b.get("window") or b.get("id") or "").lower()
+            win = "7d" if ("week" in win_tag or "7d" in win_tag) else "5h"
+            reset_ts = parse_iso_timestamp(b.get("reset_time"))
+            pools[pool][win] = {
+                "used_percentage": used_pct,
+                "remaining_percentage": rem_pct,
+                "resets_at": int(reset_ts) if reset_ts is not None else None,
+                "updated_at": fetched_at,
+                "bucket": b.get("id"),
+                "source": "agy_cli",
+            }
+
+    if not pools["gemini"] and not pools["other"]:
+        return None
+
+    return {
+        "updated_at": fetched_at,
+        "last_attempt_at": fetched_at,
+        "latest_log_mtime": float(max_agy_mtime),
+        "source": "agy_cli",
+        "5h": pools["gemini"].get("5h"),
+        "7d": pools["gemini"].get("7d"),
+        "other": pools["other"],
+    }
+
+
+def resolve_agy_official(
+    now_epoch, agy_gemini_records, agy_agg, max_agy_mtime, cfg, force_refresh
+):
+    """Return official Antigravity quotas for (gemini_pool, other_pool) via agy CLI + delta."""
+    cached = load_json_file(AGY_OFFICIAL_PATH)
+    if not isinstance(cached, dict):
+        cached = {}
+
+    updated_at = cached.get("updated_at")
+    last_attempt_at = cached.get("last_attempt_at") or updated_at or 0
+    cached_mtime = float(cached.get("latest_log_mtime") or 0.0)
+    cached_source = cached.get("source")
+
+    need_fetch = False
+    if cfg.get("show_antigravity", True):
+        if force_refresh:
+            need_fetch = True
+        elif not isinstance(updated_at, (int, float)):
+            need_fetch = True
+        elif cached_source != "agy_cli" and (now_epoch - updated_at) >= AGY_ACTIVE_REFRESH_SEC:
+            need_fetch = True
+        else:
+            # Re-fetch if a reset boundary just passed
+            for k in ("5h", "7d"):
+                ent = cached.get(k)
+                rst = ent.get("resets_at") if isinstance(ent, dict) else None
+                if isinstance(rst, (int, float)) and rst <= now_epoch and updated_at < rst:
+                    need_fetch = True
+                    break
+            if not need_fetch:
+                if max_agy_mtime > cached_mtime + 0.5 and (now_epoch - updated_at) >= AGY_ACTIVE_REFRESH_SEC:
+                    need_fetch = True
+                elif (now_epoch - updated_at) >= AGY_IDLE_REFRESH_SEC:
+                    need_fetch = True
+
+        if need_fetch and not force_refresh and (now_epoch - last_attempt_at) < AGY_RETRY_BACKOFF_SEC:
+            if isinstance(updated_at, (int, float)):
+                need_fetch = False
+
+    if need_fetch:
+        agy_bin = find_agy_binary()
+        if agy_bin:
+            fresh = fetch_agy_cli_usage(agy_bin, max_agy_mtime)
+            if fresh is not None:
+                cached = fresh
+                updated_at = fresh["updated_at"]
+                try:
+                    atomic_write_json(AGY_OFFICIAL_PATH, cached)
+                except OSError:
+                    pass
+            elif cached:
+                cached["last_attempt_at"] = int(now_epoch)
+                try:
+                    atomic_write_json(AGY_OFFICIAL_PATH, cached)
+                except OSError:
+                    pass
+
+    if not isinstance(updated_at, (int, float)):
+        return {}, {}
+
+    # Discard completely stale caches (> 7 days old)
+    if (now_epoch - updated_at) >= WEEK_DURATION_SEC:
+        return {}, {}
+
+    delta_after_fetch = sum(r[5] for r in agy_gemini_records if r[0] > updated_at)
+
+    gemini_off = {}
+    for key, cfg_cap_key, max_age in (
+        ("5h", "agy_cap_5h_usd", BLOCK_DURATION_SEC),
+        ("7d", "agy_cap_7d_usd", WEEK_DURATION_SEC),
+    ):
+        entry = cached.get(key)
         if not isinstance(entry, dict):
             continue
         pct = entry.get("used_percentage")
+        if pct is None or (now_epoch - updated_at) >= max_age:
+            continue
         resets_at = entry.get("resets_at")
-        if pct is None:
+        if isinstance(resets_at, (int, float)) and resets_at <= now_epoch:
             continue
-        if resets_at is not None and isinstance(resets_at, (int, float)) and resets_at <= now_epoch:
-            continue
-        result[key] = {
-            "used_percentage": float(pct),
+
+        base_used = float(pct)
+        base_rem = float(
+            entry["remaining_percentage"]
+            if isinstance(entry.get("remaining_percentage"), (int, float))
+            else (100.0 - base_used)
+        )
+
+        delta_pct = 0.0
+        if delta_after_fetch > 0:
+            win_cost = float((agy_agg.get(key) or {}).get("cost_usd") or 0.0)
+            if base_used >= 10.0 and win_cost > 0.5:
+                eff_cap = win_cost / (base_used / 100.0)
+            else:
+                eff_cap = max(0.5, float(cfg.get(cfg_cap_key) or 20.0))
+            delta_pct = (delta_after_fetch / max(0.5, eff_cap)) * 100.0
+
+        live_used = round(min(100.0, base_used + delta_pct), 1)
+        live_rem = round(max(0.0, base_rem - delta_pct), 1)
+
+        gemini_off[key] = {
+            "used_percentage": live_used,
+            "remaining_percentage": live_rem,
             "resets_at": int(resets_at) if isinstance(resets_at, (int, float)) else None,
             "updated_at": int(updated_at),
             "bucket": entry.get("bucket"),
-            "source": "statusline",
+            "source": entry.get("source") or "agy_cli",
         }
-    return result
+
+    other_off = {}
+    raw_other = cached.get("other")
+    if isinstance(raw_other, dict):
+        for key in ("5h", "7d"):
+            entry = raw_other.get(key)
+            if not isinstance(entry, dict):
+                continue
+            pct = entry.get("used_percentage")
+            if pct is None:
+                continue
+            resets_at = entry.get("resets_at")
+            if isinstance(resets_at, (int, float)) and resets_at <= now_epoch:
+                continue
+            base_used = float(pct)
+            base_rem = float(
+                entry["remaining_percentage"]
+                if isinstance(entry.get("remaining_percentage"), (int, float))
+                else (100.0 - base_used)
+            )
+            other_off[key] = {
+                "used_percentage": round(base_used, 1),
+                "remaining_percentage": round(base_rem, 1),
+                "resets_at": int(resets_at) if isinstance(resets_at, (int, float)) else None,
+                "updated_at": int(updated_at),
+                "bucket": entry.get("bucket"),
+                "source": entry.get("source") or "agy_cli",
+            }
+
+    return gemini_off, other_off
 
 
 def extract_codex_official(codex_records, now_epoch):
@@ -743,6 +950,7 @@ def extract_codex_official(codex_records, now_epoch):
 
 
 def main():
+    force_refresh = "--force" in sys.argv[1:]
     now_epoch = time.time()
     cutoff_mtime = now_epoch - WINDOW_LOOKBACK_SEC
     midnight_epoch = (
@@ -767,13 +975,13 @@ def main():
         "~/.codex/sessions/**/*.jsonl",
     ]
 
-    claude_records, dirty_c = collect_records(
+    claude_records, dirty_c, _ = collect_records(
         claude_patterns, parse_claude_file, prev_cache, next_cache, cutoff_mtime
     )
-    agy_all_records, dirty_a = collect_records(
+    agy_all_records, dirty_a, max_agy_mtime = collect_records(
         agy_patterns, parse_antigravity_file, prev_cache, next_cache, cutoff_mtime
     )
-    codex_records, dirty_x = collect_records(
+    codex_records, dirty_x, _ = collect_records(
         codex_patterns, parse_codex_file, prev_cache, next_cache, cutoff_mtime, recursive=True
     )
 
@@ -794,11 +1002,15 @@ def main():
     agy_agg = aggregate_windows(
         agy_gemini_records, now_epoch, midnight_epoch, cfg["agy_5h"], cfg["agy_7d"]
     )
-    agy_agg["official"] = read_agy_official(now_epoch)
-
     agy_other_agg = aggregate_windows(
         agy_other_records, now_epoch, midnight_epoch, 0, cfg["agy_7d"]
     )
+
+    agy_gemini_off, agy_other_off = resolve_agy_official(
+        now_epoch, agy_gemini_records, agy_agg, max_agy_mtime, cfg, force_refresh
+    )
+    agy_agg["official"] = agy_gemini_off
+    agy_other_agg["official"] = agy_other_off
 
     codex_agg = aggregate_windows(
         codex_records, now_epoch, midnight_epoch, cfg["codex_5h"], cfg["codex_7d"]

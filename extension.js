@@ -286,7 +286,7 @@ class AIUsageIndicator extends PanelMenu.Button {
 
         this._refreshItem = new PopupMenu.PopupMenuItem('↻ 今すぐ更新 (最終: --:--:--)');
         this._refreshItem.connect('activate', () => {
-            this._refresh();
+            this._refresh(true);
         });
         this.menu.addMenuItem(this._refreshItem);
 
@@ -444,16 +444,17 @@ class AIUsageIndicator extends PanelMenu.Button {
         });
     }
 
-    _refresh() {
+    _refresh(force = false) {
         if (this._isCollecting)
             return;
 
         const collectorPath = GLib.build_filenamev([this._extension.path, 'collector.py']);
+        const argv = force ? ['python3', collectorPath, '--force'] : ['python3', collectorPath];
         this._isCollecting = true;
 
         try {
             const proc = Gio.Subprocess.new(
-                ['python3', collectorPath],
+                argv,
                 Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE
             );
             proc.communicate_utf8_async(null, this._cancellable, (p, res) => {
@@ -495,13 +496,19 @@ class AIUsageIndicator extends PanelMenu.Button {
         const off = providerData?.official?.[winKey];
 
         if (off && typeof off.used_percentage === 'number') {
-            const usedPct = Math.max(0, Math.round(off.used_percentage));
+            const hasRem = typeof off.remaining_percentage === 'number';
+            const leftPct = hasRem
+                ? Math.max(0, Math.min(100, Math.round(off.remaining_percentage)))
+                : Math.max(0, Math.min(100, 100 - Math.max(0, Math.round(off.used_percentage))));
+            const usedPct = hasRem
+                ? Math.max(0, Math.min(100, 100 - leftPct))
+                : Math.max(0, Math.round(off.used_percentage));
             return {
                 bucket,
                 costUsd,
                 capUsd,
                 usedPct,
-                leftPct: Math.max(0, Math.min(100, 100 - usedPct)),
+                leftPct,
                 isOfficial: true,
                 source: off.source || 'official',
                 updatedAt: off.updated_at || null,
@@ -643,7 +650,12 @@ class AIUsageIndicator extends PanelMenu.Button {
         const primary = this._resolveWindowState(providerData, capsUsd, primaryWindow);
         const statusClass = getStatusClass(primary.usedPct);
 
-        card.badgeLabel.text = primary.isOfficial ? '[公式実値]' : '[換算]';
+        if (primary.isOfficial) {
+            const syncStr = primary.updatedAt ? ` ${formatTimeFromEpoch(primary.updatedAt)}` : '';
+            card.badgeLabel.text = `[公式同期${syncStr}]`;
+        } else {
+            card.badgeLabel.text = '[換算]';
+        }
         card.badgeLabel.remove_style_class_name('ai-usage-badge-official');
         card.badgeLabel.remove_style_class_name('ai-usage-badge-est');
         card.badgeLabel.add_style_class_name(
@@ -666,14 +678,15 @@ class AIUsageIndicator extends PanelMenu.Button {
             const pctLabel = showAsLeft ? `${st.leftPct}% left` : `${st.usedPct}% 使用済み`;
             let line;
 
-            if (win.key === '5h') {
+            if (win.key === '5h' || win.key === '7d') {
                 const rem = formatRemainingDuration(st.resetAt, nowSec);
-                const remStr = rem ? ` · 残り ${rem}` : ' · 待機中';
-                line = `${win.label}: ${pctLabel} (${formatCost(st.costUsd)} / ${formatCost(st.capUsd)})${remStr}`;
-            } else if (win.key === '7d') {
-                const rem = formatRemainingDuration(st.resetAt, nowSec);
-                const remStr = rem ? ` · 残り ${rem}` : '';
-                line = `${win.label}: ${pctLabel} (${formatCost(st.costUsd)} / ${formatCost(st.capUsd)})${remStr}`;
+                const remStr = rem
+                    ? ` · 残り ${rem}`
+                    : (win.key === '5h' ? ' · 待機中' : '');
+                const costPart = st.isOfficial
+                    ? (st.costUsd >= 0.01 ? ` (ログ分 ${formatCost(st.costUsd)})` : '')
+                    : ` (${formatCost(st.costUsd)} / ${formatCost(st.capUsd)})`;
+                line = `${win.label}: ${pctLabel}${costPart}${remStr}`;
             } else {
                 line = `${win.label}: ${formatCost(st.costUsd)} / ${formatCost(st.capUsd)} · ${formatCount(st.bucket?.turns || 0)}回`;
             }
@@ -687,10 +700,14 @@ class AIUsageIndicator extends PanelMenu.Button {
         }
 
         if (card.otherPoolLabel) {
-            const other5hCost = otherData?.['5h']?.cost_usd || 0;
-            const other7dCost = otherData?.['7d']?.cost_usd || 0;
-            const other5hLeft = Math.max(0, Math.min(100, 100 - Math.round((other5hCost / 20.0) * 100)));
-            const other7dLeft = Math.max(0, Math.min(100, 100 - Math.round((other7dCost / 85.0) * 100)));
+            const off5 = otherData?.official?.['5h'];
+            const off7 = otherData?.official?.['7d'];
+            const other5hLeft = typeof off5?.remaining_percentage === 'number'
+                ? Math.max(0, Math.min(100, Math.round(off5.remaining_percentage)))
+                : Math.max(0, Math.min(100, 100 - Math.round(((otherData?.['5h']?.cost_usd || 0) / 20.0) * 100)));
+            const other7dLeft = typeof off7?.remaining_percentage === 'number'
+                ? Math.max(0, Math.min(100, Math.round(off7.remaining_percentage)))
+                : Math.max(0, Math.min(100, 100 - Math.round(((otherData?.['7d']?.cost_usd || 0) / 85.0) * 100)));
             card.otherPoolLabel.text =
                 `Claude/GPT枠: 5h ${other5hLeft}% left · Weekly ${other7dLeft}% left`;
         }
