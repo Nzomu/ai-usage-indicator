@@ -121,6 +121,11 @@
     color: #57e389;
 }
 
+.ai-usage-badge-stale {
+    background-color: rgba(248, 228, 92, 0.18);
+    color: #f8e45c;
+}
+
 .ai-usage-badge-est {
     background-color: rgba(255, 255, 255, 0.1);
     color: rgba(255, 255, 255, 0.65);

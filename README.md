@@ -7,7 +7,7 @@ GNOME Shell（45 / 46 / 47）のトップバー右側に、**Claude**・**Antigr
 - **表示サービスの選択**: 設定画面のスイッチから、Claude（`C`）・Antigravity（`A`）・Codex（`X`）のうち普段使っているツールだけをトップバーとメニューに表示できます。
 - **複数ソースのハイブリッド集計**:
   - **Claude**: Claude Desktop の `~/.config/Claude/plan-usage-history.json`（通常チャット＋Code 合算の公式 %）を監視しつつ、次回更新までの Claude Code 消費分（`~/.claude/projects/`）をリアルタイムで加算します。CLI の `statusLine` 連携にも対応しています。
-  - **Antigravity**: 公式 CLI（`agy usage --json`）が存在する場合は Gemini 枠・Claude/GPT 枠の公式クォータ残量とリセット時刻を自動取得・キャッシュし、次回取得までの消費分を `~/.gemini/antigravity/brain/` のトランスクリプトから補完します（`agy` 未導入時はローカルログ単体で換算）。
+  - **Antigravity**: 公式 CLI（`agy usage --json`）が存在する場合は Gemini 枠・Claude/GPT 枠の公式クォータ残量とリセット時刻をそのまま取得・表示します（ログ更新時は最短2分間隔、待機中は15分間隔で更新。`agy` 未導入時はローカルの `~/.gemini/antigravity/brain/` から換算）。
   - **Codex**: `~/.codex/sessions/` のセッションログからトークン数と `rate_limits` を読み取ります。
 - **1クリック較正**: 各ツールの画面に表示されているリセット時刻（または残り時間）と現在の `%` を入力するだけで、5時間枠・週間枠の換算上限値を自動逆算します。
 - **表記カスタマイズ**: `%のみ` / `API換算額 + %` / `API換算額のみ` / `合計トークン数` の切り替えと、「使用済み%」「残り%（`% left`）」の表示基準切り替えに対応しています。

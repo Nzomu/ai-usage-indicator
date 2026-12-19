@@ -10,6 +10,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 const GAUGE_WIDTH_PX = 240;
+const STALE_SYNC_SEC = 1800;
 
 const WINDOW_DEFS = [
     {key: '5h', shortLabel: '5h', label: '5時間枠'},
@@ -489,7 +490,7 @@ class AIUsageIndicator extends PanelMenu.Button {
         };
     }
 
-    _resolveWindowState(providerData, capsUsd, winKey) {
+    _resolveWindowState(providerData, capsUsd, winKey, nowSec = Math.floor(Date.now() / 1000)) {
         const bucket = providerData?.[winKey];
         const costUsd = bucket?.cost_usd || 0;
         const capUsd = capsUsd[winKey];
@@ -503,6 +504,8 @@ class AIUsageIndicator extends PanelMenu.Button {
             const usedPct = hasRem
                 ? Math.max(0, Math.min(100, 100 - leftPct))
                 : Math.max(0, Math.round(off.used_percentage));
+            const updatedAt = off.updated_at || null;
+            const isStale = Boolean(updatedAt && (nowSec - updatedAt) >= STALE_SYNC_SEC);
             return {
                 bucket,
                 costUsd,
@@ -510,8 +513,9 @@ class AIUsageIndicator extends PanelMenu.Button {
                 usedPct,
                 leftPct,
                 isOfficial: true,
+                isStale,
                 source: off.source || 'official',
-                updatedAt: off.updated_at || null,
+                updatedAt,
                 resetAt: off.resets_at ?? bucket?.reset_at ?? null,
             };
         }
@@ -524,6 +528,7 @@ class AIUsageIndicator extends PanelMenu.Button {
             usedPct,
             leftPct: Math.max(0, Math.min(100, 100 - usedPct)),
             isOfficial: false,
+            isStale: false,
             source: 'estimate',
             updatedAt: null,
             resetAt: bucket?.reset_at ?? null,
@@ -550,8 +555,29 @@ class AIUsageIndicator extends PanelMenu.Button {
         return providerKey === 'antigravity';
     }
 
+    _applyBadge(badgeLabel, state, freshLabel) {
+        badgeLabel.remove_style_class_name('ai-usage-badge-official');
+        badgeLabel.remove_style_class_name('ai-usage-badge-stale');
+        badgeLabel.remove_style_class_name('ai-usage-badge-est');
+
+        if (state.isOfficial) {
+            const syncStr = state.updatedAt ? ` ${formatTimeFromEpoch(state.updatedAt)}` : '';
+            if (state.isStale) {
+                badgeLabel.text = `[旧同期${syncStr}]`;
+                badgeLabel.add_style_class_name('ai-usage-badge-stale');
+            } else {
+                badgeLabel.text = `[${freshLabel}${syncStr}]`;
+                badgeLabel.add_style_class_name('ai-usage-badge-official');
+            }
+        } else {
+            badgeLabel.text = '[換算]';
+            badgeLabel.add_style_class_name('ai-usage-badge-est');
+        }
+    }
+
     _formatPanelText(prefixChar, state, panelFormat, showAsLeft) {
         const costStr = formatCost(state.costUsd);
+        const staleMark = (state.isOfficial && state.isStale) ? '~' : '';
 
         if (panelFormat === 'cost')
             return `${prefixChar} ${costStr}`;
@@ -560,32 +586,21 @@ class AIUsageIndicator extends PanelMenu.Button {
 
         if (showAsLeft) {
             if (panelFormat === 'percent')
-                return `${prefixChar} ${state.leftPct}%残`;
-            return `${prefixChar} ${state.leftPct}%残 ${costStr}`;
+                return `${prefixChar} ${state.leftPct}%残${staleMark}`;
+            return `${prefixChar} ${state.leftPct}%残${staleMark} ${costStr}`;
         }
 
         if (panelFormat === 'percent')
-            return `${prefixChar} ${state.usedPct}%`;
-        return `${prefixChar} ${costStr} ${state.usedPct}%`;
+            return `${prefixChar} ${state.usedPct}%${staleMark}`;
+        return `${prefixChar} ${costStr} ${state.usedPct}%${staleMark}`;
     }
 
     _renderUsedStyleCard(card, providerData, capsUsd, primaryWindow, showAsLeft, nowSec, isClaude) {
-        const primary = this._resolveWindowState(providerData, capsUsd, primaryWindow);
+        const primary = this._resolveWindowState(providerData, capsUsd, primaryWindow, nowSec);
         const statusClass = getStatusClass(primary.usedPct);
 
-        if (primary.isOfficial) {
-            const syncStr = primary.updatedAt ? ` ${formatTimeFromEpoch(primary.updatedAt)}` : '';
-            card.badgeLabel.text = primary.source === 'plan_history'
-                ? `[Chat+Code同期${syncStr}]`
-                : `[公式実値${syncStr}]`;
-        } else {
-            card.badgeLabel.text = '[換算]';
-        }
-        card.badgeLabel.remove_style_class_name('ai-usage-badge-official');
-        card.badgeLabel.remove_style_class_name('ai-usage-badge-est');
-        card.badgeLabel.add_style_class_name(
-            primary.isOfficial ? 'ai-usage-badge-official' : 'ai-usage-badge-est'
-        );
+        const freshLabel = primary.source === 'plan_history' ? 'Chat+Code同期' : '公式実値';
+        this._applyBadge(card.badgeLabel, primary, freshLabel);
 
         card.summaryLabel.text = showAsLeft
             ? `${primary.leftPct}%残 (${primary.usedPct}%使用)`
@@ -600,7 +615,7 @@ class AIUsageIndicator extends PanelMenu.Button {
 
         const subPrefix = isClaude ? 'Code' : 'ログ';
         for (const win of WINDOW_DEFS) {
-            const st = this._resolveWindowState(providerData, capsUsd, win.key);
+            const st = this._resolveWindowState(providerData, capsUsd, win.key, nowSec);
             const pctLabel = showAsLeft ? `${st.leftPct}%残` : `${st.usedPct}% 使用済み`;
             let line;
 
@@ -647,20 +662,10 @@ class AIUsageIndicator extends PanelMenu.Button {
     }
 
     _renderAgyCard(card, providerData, otherData, capsUsd, primaryWindow, showAsLeft, nowSec) {
-        const primary = this._resolveWindowState(providerData, capsUsd, primaryWindow);
+        const primary = this._resolveWindowState(providerData, capsUsd, primaryWindow, nowSec);
         const statusClass = getStatusClass(primary.usedPct);
 
-        if (primary.isOfficial) {
-            const syncStr = primary.updatedAt ? ` ${formatTimeFromEpoch(primary.updatedAt)}` : '';
-            card.badgeLabel.text = `[公式同期${syncStr}]`;
-        } else {
-            card.badgeLabel.text = '[換算]';
-        }
-        card.badgeLabel.remove_style_class_name('ai-usage-badge-official');
-        card.badgeLabel.remove_style_class_name('ai-usage-badge-est');
-        card.badgeLabel.add_style_class_name(
-            primary.isOfficial ? 'ai-usage-badge-official' : 'ai-usage-badge-est'
-        );
+        this._applyBadge(card.badgeLabel, primary, '公式同期');
 
         card.summaryLabel.text = showAsLeft
             ? `${primary.leftPct}% left (${primary.usedPct}%使用)`
@@ -674,7 +679,7 @@ class AIUsageIndicator extends PanelMenu.Button {
         this._setStatusClasses(card.gaugeFill, statusClass);
 
         for (const win of WINDOW_DEFS) {
-            const st = this._resolveWindowState(providerData, capsUsd, win.key);
+            const st = this._resolveWindowState(providerData, capsUsd, win.key, nowSec);
             const pctLabel = showAsLeft ? `${st.leftPct}% left` : `${st.usedPct}% 使用済み`;
             let line;
 
@@ -771,7 +776,7 @@ class AIUsageIndicator extends PanelMenu.Button {
         if (showClaude) {
             const claudeCaps = this._getCapsUsd('claude');
             const claudeShowLeft = this._showAsLeft('claude', percentMode);
-            const claudeState = this._resolveWindowState(this._lastData.claude, claudeCaps, primaryWindow);
+            const claudeState = this._resolveWindowState(this._lastData.claude, claudeCaps, primaryWindow, nowSec);
             this._setStatusClasses(this._claudePill.dot, getStatusClass(claudeState.usedPct));
             this._claudePill.label.text = this._formatPanelText('C', claudeState, panelFormat, claudeShowLeft);
             this._renderUsedStyleCard(
@@ -788,7 +793,7 @@ class AIUsageIndicator extends PanelMenu.Button {
         if (showAgy) {
             const agyCaps = this._getCapsUsd('agy');
             const agyShowLeft = this._showAsLeft('antigravity', percentMode);
-            const agyState = this._resolveWindowState(this._lastData.antigravity, agyCaps, primaryWindow);
+            const agyState = this._resolveWindowState(this._lastData.antigravity, agyCaps, primaryWindow, nowSec);
             this._setStatusClasses(this._agyPill.dot, getStatusClass(agyState.usedPct));
             this._agyPill.label.text = this._formatPanelText('A', agyState, panelFormat, agyShowLeft);
             this._renderAgyCard(
@@ -805,7 +810,7 @@ class AIUsageIndicator extends PanelMenu.Button {
         if (showCodex) {
             const codexCaps = this._getCapsUsd('codex');
             const codexShowLeft = this._showAsLeft('codex', percentMode);
-            const codexState = this._resolveWindowState(this._lastData.codex, codexCaps, primaryWindow);
+            const codexState = this._resolveWindowState(this._lastData.codex, codexCaps, primaryWindow, nowSec);
             this._setStatusClasses(this._codexPill.dot, getStatusClass(codexState.usedPct));
             this._codexPill.label.text = this._formatPanelText('X', codexState, panelFormat, codexShowLeft);
             this._renderUsedStyleCard(

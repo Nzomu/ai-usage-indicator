@@ -140,6 +140,7 @@ def agy_rates(model):
         return (0.30, 0.03, 2.50)
     if "carbon" in m or "argon" in m:
         return (1.25, 0.125, 10.0)
+    # gemini-4-neon, gemini-4-hydrogen, gemini-helium, pro, etc.
     return (2.50, 0.25, 15.0)
 
 
@@ -596,7 +597,7 @@ def read_claude_plan_history(now_epoch, claude_records, cfg):
                     result["5h"] = {
                         "used_percentage": live_fh,
                         "resets_at": est_reset,
-                        "updated_at": int(now_epoch),
+                        "updated_at": int(sample_ts),
                         "source": "plan_history",
                     }
             else:
@@ -778,10 +779,8 @@ def fetch_agy_cli_usage(agy_bin, max_agy_mtime):
     }
 
 
-def resolve_agy_official(
-    now_epoch, agy_gemini_records, agy_agg, max_agy_mtime, cfg, force_refresh
-):
-    """Return official Antigravity quotas for (gemini_pool, other_pool) via agy CLI + delta."""
+def resolve_agy_official(now_epoch, max_agy_mtime, cfg, force_refresh):
+    """Return pure official Antigravity quotas for (gemini_pool, other_pool) via agy CLI."""
     cached = load_json_file(AGY_OFFICIAL_PATH)
     if not isinstance(cached, dict):
         cached = {}
@@ -842,12 +841,12 @@ def resolve_agy_official(
     if (now_epoch - updated_at) >= WEEK_DURATION_SEC:
         return {}, {}
 
-    delta_after_fetch = sum(r[5] for r in agy_gemini_records if r[0] > updated_at)
-
+    # Use official server-reported percentages directly without synthetic delta extrapolation.
+    # Synthetic win_cost/base_used inversion breaks whenever non-local usage exists.
     gemini_off = {}
-    for key, cfg_cap_key, max_age in (
-        ("5h", "agy_cap_5h_usd", BLOCK_DURATION_SEC),
-        ("7d", "agy_cap_7d_usd", WEEK_DURATION_SEC),
+    for key, max_age in (
+        ("5h", BLOCK_DURATION_SEC),
+        ("7d", WEEK_DURATION_SEC),
     ):
         entry = cached.get(key)
         if not isinstance(entry, dict):
@@ -866,21 +865,9 @@ def resolve_agy_official(
             else (100.0 - base_used)
         )
 
-        delta_pct = 0.0
-        if delta_after_fetch > 0:
-            win_cost = float((agy_agg.get(key) or {}).get("cost_usd") or 0.0)
-            if base_used >= 10.0 and win_cost > 0.5:
-                eff_cap = win_cost / (base_used / 100.0)
-            else:
-                eff_cap = max(0.5, float(cfg.get(cfg_cap_key) or 20.0))
-            delta_pct = (delta_after_fetch / max(0.5, eff_cap)) * 100.0
-
-        live_used = round(min(100.0, base_used + delta_pct), 1)
-        live_rem = round(max(0.0, base_rem - delta_pct), 1)
-
         gemini_off[key] = {
-            "used_percentage": live_used,
-            "remaining_percentage": live_rem,
+            "used_percentage": round(min(100.0, max(0.0, base_used)), 1),
+            "remaining_percentage": round(min(100.0, max(0.0, base_rem)), 1),
             "resets_at": int(resets_at) if isinstance(resets_at, (int, float)) else None,
             "updated_at": int(updated_at),
             "bucket": entry.get("bucket"),
@@ -907,8 +894,8 @@ def resolve_agy_official(
                 else (100.0 - base_used)
             )
             other_off[key] = {
-                "used_percentage": round(base_used, 1),
-                "remaining_percentage": round(base_rem, 1),
+                "used_percentage": round(min(100.0, max(0.0, base_used)), 1),
+                "remaining_percentage": round(min(100.0, max(0.0, base_rem)), 1),
                 "resets_at": int(resets_at) if isinstance(resets_at, (int, float)) else None,
                 "updated_at": int(updated_at),
                 "bucket": entry.get("bucket"),
@@ -999,15 +986,20 @@ def main():
     )
     claude_agg["official"] = read_claude_official(now_epoch, claude_records, cfg)
 
-    agy_agg = aggregate_windows(
-        agy_gemini_records, now_epoch, midnight_epoch, cfg["agy_5h"], cfg["agy_7d"]
-    )
-    agy_other_agg = aggregate_windows(
-        agy_other_records, now_epoch, midnight_epoch, 0, cfg["agy_7d"]
+    agy_gemini_off, agy_other_off = resolve_agy_official(
+        now_epoch, max_agy_mtime, cfg, force_refresh
     )
 
-    agy_gemini_off, agy_other_off = resolve_agy_official(
-        now_epoch, agy_gemini_records, agy_agg, max_agy_mtime, cfg, force_refresh
+    # Prefer official resets_at over static GSettings anchors so log windows align with actual resets.
+    agy_anchor_5h = (agy_gemini_off.get("5h") or {}).get("resets_at") or cfg["agy_5h"]
+    agy_anchor_7d = (agy_gemini_off.get("7d") or {}).get("resets_at") or cfg["agy_7d"]
+    agy_other_anchor_7d = (agy_other_off.get("7d") or {}).get("resets_at") or agy_anchor_7d
+
+    agy_agg = aggregate_windows(
+        agy_gemini_records, now_epoch, midnight_epoch, agy_anchor_5h, agy_anchor_7d
+    )
+    agy_other_agg = aggregate_windows(
+        agy_other_records, now_epoch, midnight_epoch, 0, agy_other_anchor_7d
     )
     agy_agg["official"] = agy_gemini_off
     agy_other_agg["official"] = agy_other_off
